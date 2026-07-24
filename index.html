@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Analyst Toolkit Pro V3</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/paparse@5.4.1/paparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root{--bg:#0f1115;--card:#151820;--text:#e6e9ef;--muted:#9aa3b2;--accent:#4f8cff;--danger:#ff4f4f;--warn:#ffb84f;--border:#232838}
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,Segoe UI,Roboto,Arial}
+  body{background:var(--bg);color:var(--text);padding:16px}
+.container{max-width:1100px;margin:0 auto}
+  h1{font-size:24px;margin-bottom:8px;color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
+  input[type=file],select{width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b0d12;color:var(--text);margin-top:6px}
+  button{background:var(--accent);color:#fff;border:none;padding:10px 16px;border-radius:8px;font-weight:600;cursor:pointer;margin:6px 4px 0 0}
+  button:hover{background:#3a6fe0}
+  button.secondary{background:#1c2233}
+  button.danger{background:var(--danger)}
+  table{width:100%;border-collapse:collapse;font-size:12px;overflow-x:auto;display:block}
+  th,td{border:1px solid var(--border);padding:6px;text-align:left;white-space:nowrap}
+  th{background:#1c2233}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:#0b0d12;border:1px solid var(--border);padding:10px;border-radius:8px}
+.stat h4{font-size:12px;color:var(--muted)}
+.stat p{font-size:18px;font-weight:700;margin-top:4px}
+.stat.warn{border-left:3px solid var(--warn)}
+.stat.danger{border-left:3px solid var(--danger)}
+  canvas{background:#0b0d12;border-radius:8px;padding:8px;width:100%!important}
+.tabs{display:flex;gap:8px;margin-bottom:12px;overflow-x:auto}
+.tab{padding:8px 12px;background:#1c2233;border-radius:8px;cursor:pointer;font-size:14px;white-space:nowrap}
+.tab.active{background:var(--accent)}
+.hidden{display:none}
+.filter-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  @media(max-width:600px){.filter-row{grid-template-columns:1fr}}
+.heatmap{display:grid;gap:2px;font-size:10px}
+.heatmap-cell{padding:4px;text-align:center;border-radius:3px;color:#fff}
+.badge{padding:3px 8px;border-radius:999px;font-size:11px}
+.badge.good{background:#1a3a1a;color:#4caf50}
+.badge.warn{background:#3a2f1a;color:#ffb84f}
+.badge.bad{background:#3a1a1a;color:#ff4f4f}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Data Analyst Toolkit Pro V3</h1>
+  <p style="color:var(--muted);margin-bottom:16px">Upload CSV → EDA → Quality Check → Filter → Charts → Heatmap → Export PDF</p>
+
+  <div class="card">
+    <h3>1. Upload Dataset</h3>
+    <input type="file" id="csvFile" accept=".csv">
+    <button onclick="analyzeData()">Analyze Data</button>
+  </div>
+
+  <div id="result" class="hidden">
+
+    <div class="card">
+      <h3>Data Quality Score</h3>
+      <div class="stats-grid" id="qualityScore"></div>
+    </div>
+
+    <div class="card">
+      <h3>Filter Data</h3>
+      <div class="filter-row">
+        <div><label>Column</label><select id="filterCol"></select></div>
+        <div><label>Condition</label>
+          <select id="filterCond">
+            <option value=">">Greater than</option>
+            <option value="<">Less than</option>
+            <option value="=">Equals</option>
+            <option value="contains">Contains</option>
+          </select>
+        </div>
+        <div><label>Value</label><input type="text" id="filterVal" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b0d12;color:var(--text)"></div>
+      </div>
+      <button onclick="applyFilter()">Apply Filter</button>
+      <button class="secondary" onclick="resetData()">Reset</button>
+      <button class="danger" onclick="removeOutliers()">Remove Outliers</button>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" onclick="showTab('overview', this)">Overview</div>
+      <div class="tab" onclick="showTab('quality', this)">Data Quality</div>
+      <div class="tab" onclick="showTab('data', this)">Data</div>
+      <div class="tab" onclick="showTab('charts', this)">Charts</div>
+      <div class="tab" onclick="showTab('heatmap', this)">Correlation</div>
+      <div class="tab" onclick="showTab('insights', this)">Insights</div>
+    </div>
+
+    <div id="overview" class="card">
+      <h3>Dataset Overview</h3>
+      <div class="stats-grid" id="statsGrid"></div>
+    </div>
+
+    <div id="quality" class="card hidden">
+      <h3>Missing Values & Outliers</h3>
+      <table id="qualityTable"></table>
+    </div>
+
+    <div id="data" class="card hidden">
+      <h3>Data Preview - First 50 Rows</h3>
+      <table id="dataTable"></table>
+    </div>
+
+    <div id="charts" class="card hidden">
+      <h3>Visualizations</h3>
+      <div>
+        <label>X Axis</label><select id="xAxis" onchange="renderCharts()"></select>
+        <label>Y Axis</label><select id="yAxis" onchange="renderCharts()"></select>
+      </div>
+      <canvas id="mainChart"></canvas>
+      <button onclick="downloadChart()">Download Chart PNG</button>
+    </div>
+
+    <div id="heatmap" class="card hidden">
+      <h3>Correlation Heatmap</h3>
+      <div id="heatmapGrid" class="heatmap"></div>
+    </div>
+
+    <div id="insights" class="card hidden">
+      <h3>Auto Insights</h3>
+      <ul id="insightsList"></ul>
+      <button onclick="exportPDF()">Export Report PDF</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let originalData = [];
+let dataset = [];
+let headers = [];
+let charts = {};
+
+function showTab(tab, el){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('#result >.card').forEach(d=>d.classList.add('hidden'));
+  document.getElementById(tab).classList.remove('hidden');
+}
+
+function analyzeData(){
+  const file = document.getElementById('csvFile').files[0];
+  if(!file){alert('Upload CSV first');return}
+
+  Papa.parse(file, {
+    header: true, dynamicTyping: true, skipEmptyLines: true,
+    complete: function(results){
+      originalData = dataset = results.data;
+      headers = results.meta.fields;
+      document.getElementById('result').classList.remove('hidden');
+      populateDropdowns();
+      renderQualityScore();
+      renderQualityTable();
+      renderOverview();
+      renderTable();
+      renderCharts();
+      renderHeatmap();
+      generateInsights();
+    }
+  });
+}
+
+function populateDropdowns(){
+  const options = headers.map(h=>`<option value="${h}">${h}</option>`).join('');
+  document.getElementById('filterCol').innerHTML = options;
+  document.getElementById('xAxis').innerHTML = options;
+  document.getElementById('yAxis').innerHTML = options;
+}
+
+function renderQualityScore(){
+  const totalCells = dataset.length * headers.length;
+  const missing = headers.reduce((sum,h)=> sum + dataset.filter(r=>r[h]==null||r[h]=='').length, 0);
+  const missingPct = ((missing/totalCells)*100).toFixed(1);
+  const score = Math.max(0, 100 - missingPct*2).toFixed(0);
+
+  let html = `
+    <div class="stat"><h4>Data Quality</h4><p>${score}%</p></div>
+    <div class="stat ${missingPct>5?'danger':missingPct>0?'warn':''}"><h4>Missing Values</h4><p>${missing} (${missingPct}%)</p></div>
+    <div class="stat"><h4>Total Rows</h4><p>${dataset.length}</p></div>
+  `;
+  document.getElementById('qualityScore').innerHTML = html;
+}
+
+function renderQualityTable(){
+  const numericCols = headers.filter(h => typeof dataset[0][h] === 'number');
+  let html = '<tr><th>Column</th><th>Type</th><th>Missing</th><th>Outliers</th><th>Status</th></tr>';
+
+  headers.forEach(col=>{
+    const missing = dataset.filter(r=>r[col]==null||r[col]=='').length;
+    const missingPct = ((missing/dataset.length)*100).toFixed(1);
+
+    let outliers = 0;
+    if(typeof dataset[0][col] === 'number'){
+      const values = dataset.map(r=>r[col]).filter(v=>!isNaN(v));
+      const q1 = values.sort((a,b)=>a-b)[Math.floor(values.length/4)];
+      const q3 = values.sort((a,b)=>a-b)[Math.floor(values.length*3/4)];
+      const iqr = q3-q1;
+      outliers = values.filter(v=>v<q1-1.5*iqr||v>q3+1.5*iqr).length;
+    }
+
+    const status = missingPct>10?'<span class="badge bad">Bad</span>':missingPct>0?'<span class="badge warn">Warn</span>':'<span class="badge good">Good</span>';
+    html += `<tr><td>${col}</td><td>${typeof dataset[0][col]}</td><td>${missing} (${missingPct}%)</td><td>${outliers}</td><td>${status}</td></tr>`;
+  });
+  document.getElementById('qualityTable').innerHTML = html;
+}
+
+function removeOutliers(){
+  const numericCols = headers.filter(h => typeof dataset[0][h] === 'number');
+  numericCols.forEach(col=>{
+    const values = dataset.map(r=>r[col]).filter(v=>!isNaN(v));
+    const q1 = values.sort((a,b)=>a-b)[Math.floor(values.length/4)];
+    const q3 = values.sort((a,b)=>a-b)[Math.floor(values.length*3/4)];
+    const iqr = q3-q1;
+    dataset = dataset.filter(r=>r[col]>=q1-1.5*iqr && r[col]<=q3+1.5*iqr);
+  });
+  alert('Outliers removed. Rows now: ' + dataset.length);
+  renderOverview(); renderTable(); renderCharts(); renderHeatmap(); generateInsights();
+}
+
+function applyFilter(){
+  const col = document.getElementById('filterCol').value;
+  const cond = document.getElementById('filterCond').value;
+  const val = document.getElementById('filterVal').value;
+
+  dataset = originalData.filter(row=>{
+    const cell = row[col];
+    if(cond === '>') return cell > parseFloat(val);
+    if(cond === '<') return cell < parseFloat(val);
+    if(cond === '=') return cell == val;
+    if(cond === 'contains') return String(cell).toLowerCase().includes(val.toLowerCase());
+    return true;
+  });
+  renderOverview(); renderTable(); renderCharts(); generateInsights();
+}
+
+function resetData(){
+  dataset = [...originalData];
+  document.getElementById('filterVal').value = '';
+  renderOverview(); renderTable(); renderCharts(); generateInsights();
+}
+
+function renderOverview(){
+  const numericCols = headers.filter(h => typeof dataset[0][h] === 'number');
+  let html = `
+    <div class="stat"><h4>Total Rows</h4><p>${dataset.length}</p></div>
+    <div class="stat"><h4>Total Columns</h4><p>${headers.length}</p></div>
+  `;
+  numericCols.slice(0,4).forEach(col=>{
+    const values = dataset.map(r=>r[col]).filter(v=>!isNaN(v));
+    const mean = values.length? (values.reduce((a,b)=>a+b,0)/values.length).toFixed(2) : 0;
+    html += `<div class="stat"><h4>Avg ${col}</h4><p>${mean}</p></div>`;
+  });
+  document.getElementById('statsGrid').innerHTML = html;
+}
+
+function renderTable(){
+  let html = '<tr>' + headers.map(h=>`<th>${h}</th>`).join('') + '</tr>';
+  dataset.slice(0,50).forEach(row=>{
+    html += '<tr>' + headers.map(h=>`<td>${row[h]}</td>`).join('') + '</tr>';
+  });
+  document.getElementById('dataTable').innerHTML = html;
+}
+
+function renderCharts(){
+  const xCol = document.getElementById('xAxis').value;
+  const yCol = document.getElementById('yAxis').value;
+  const ctx = document.getElementById('mainChart');
+  if(charts.main) charts.main.destroy();
+
+  if(typeof dataset[0][yCol] === 'number'){
+    const dataMap = {};
+    dataset.forEach(r=>{
+      const key = r[xCol];
+      if(!dataMap[key]) dataMap[key] = [];
+      dataMap[key].push(r[yCol]);
+    });
+    const labels = Object.keys(dataMap);
+    const data = labels.map(l=>dataMap[l].reduce((a,b)=>a+b,0)/dataMap[l].length);
+    charts.main = new Chart(ctx, {type:'bar',data:{labels,datasets:[{label:`Avg ${yCol}`,data,backgroundColor:'#4f8cff'}]},options:{responsive:true}});
+  } else {
+    const counts = {};
+    dataset.forEach(r=>counts[r[xCol]]=(counts[r[xCol]]||0)+1);
+    charts.main = new Chart(ctx, {type:'bar',data:{labels:Object.keys(counts),datasets:[{label:`Count`,data:Object.values(counts),backgroundColor:'#4f8cff'}]},options:{responsive:true}});
+  }
+}
+
+function downloadChart(){
+  const url = document.getElementById('mainChart').toDataURL('image/png');
+  const a = document.createElement('a'); a.href = url; a.download = 'chart.png'; a.click();
+}
+
+function renderHeatmap(){
+  const numericCols = headers.filter(h => typeof dataset[0][h] === 'number');
+  if(numericCols.length < 2) return;
+  let grid = `<div style="grid-template-columns:repeat(${numericCols.length+1},1fr)">`;
+  grid += '<div></div>' + numericCols.map(c=>`<div style="font-weight:bold">${c}</div>`).join('');
+  numericCols.forEach(r=>{
+    grid += `<div style="font-weight:bold">${r}</div>`;
+    numericCols.forEach(c=>{
+      const corr = correlation(r,c).toFixed(2);
+      const color = `rgba(79,140,255,${Math.abs(corr)})`;
+      grid += `<div class="heatmap-cell" style="background:${color}">${corr}</div>`;
+    });
+  });
+  grid += '</div>';
+  document.getElementById('heatmapGrid').innerHTML = grid;
+}
+
+function correlation(col1,col2){
+  const x = dataset.map(r=>r[col1]).filter(v=>!isNaN(v));
+  const y = dataset.map(r=>r[col2]).filter(v=>!isNaN(v));
+  const n = Math.min(x.length,y.length);
+  const meanX = x.reduce((a,b)=>a+b)/n; const meanY = y.reduce((a,b)=>a+b)/n;
+  let num=0,denX=0,denY=0;
+  for(let i=0;i<n;i++){num += (x[i]-meanX)*(y[i]-meanY);denX += (x[i]-meanX)**2;denY += (y[i]-meanY)**2;}
+  return denX*denY? num/Math.sqrt(denX*denY) : 0;
+}
+
+function generateInsights(){
+  const numericCols = headers.filter(h => typeof dataset[0][h] === 'number');
+  let insights = [];
+  insights.push(`Dataset has ${dataset.length} rows and ${headers.length} columns.`);
+  numericCols.forEach(col=>{
+    const values = dataset.map(r=>r[col]).filter(v=>!isNaN(v));
+    insights.push(`${col}: Min=${Math.min(...values).toFixed(2)}, Max=${Math.max(...values).toFixed(2)}, Avg=${(values.reduce((a,b)=>a+b)/values.length).toFixed(2)}`);
+  });
+  document.getElementById('insightsList').innerHTML = insights.map(i=>`<li>${i}</li>`).join('');
+}
+
+function exportPDF(){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  doc.setFontSize(16); doc.text("Data Analyst Report", 10, 15);
+  doc.setFontSize(10); doc.text(`Rows: ${dataset.length} | Columns: ${headers.length}`, 10, 25);
+  let y = 35;
+  document.querySelectorAll('#insightsList li').forEach(li=>{doc.text("- " + li.innerText, 10, y); y += 7;});
+  doc.save("analysis_report.pdf");
+}
+</script>
+</body>
+  </html>
